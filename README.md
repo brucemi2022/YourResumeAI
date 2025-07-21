@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![YourResume AI Logo](https://chatgpt.com/s/m_687dfb89d74c8191902566e8451d36ba)
+![yourResumeAI](https://brucemi2022.github.io/picx-images-hosting/yourResumeAI.3k8b2o19o6.webp)
 
 **基于 AI 技术的智能简历制作平台**
 
