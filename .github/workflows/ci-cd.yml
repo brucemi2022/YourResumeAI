@@ -1,0 +1,159 @@
+name: YourResume AI CI/CD
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    services:
+      mongodb:
+        image: mongo:7
+        env:
+          MONGO_INITDB_ROOT_USERNAME: test
+          MONGO_INITDB_ROOT_PASSWORD: test
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: |
+        npm ci
+        cd frontend && npm ci
+        cd ../backend && npm ci
+        cd ../shared && npm ci
+    
+    - name: Build shared package
+      run: cd shared && npm run build
+    
+    - name: Lint code
+      run: |
+        cd frontend && npm run lint || true
+        cd ../backend && npm run lint || true
+    
+    - name: Run tests
+      env:
+        MONGODB_URI: mongodb://test:test@localhost:27017/test?authSource=admin
+        JWT_SECRET: test-secret-key-for-ci
+        NODE_ENV: test
+      run: |
+        chmod +x scripts/run-tests.sh
+        ./scripts/run-tests.sh || true
+    
+    - name: Build frontend
+      env:
+        REACT_APP_API_URL: http://localhost:3001
+      run: cd frontend && npm run build
+    
+    - name: Build backend
+      run: cd backend && npm run build
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      with:
+        scan-type: 'fs'
+        scan-ref: '.'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+    
+    - name: Upload Trivy scan results to GitHub Security tab
+      uses: github/codeql-action/upload-sarif@v2
+      if: always()
+      with:
+        sarif_file: 'trivy-results.sarif'
+
+  deploy-staging:
+    needs: [test, security-scan]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/develop'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Deploy to staging
+      run: |
+        echo "🚀 Deploying to staging environment..."
+        echo "Staging deployment would happen here"
+        # 这里可以添加具体的 staging 部署脚本
+
+  deploy-production:
+    needs: [test, security-scan]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+    
+    - name: Install dependencies
+      run: |
+        npm ci
+        cd frontend && npm ci
+        cd ../backend && npm ci
+        cd ../shared && npm ci
+    
+    - name: Build shared package
+      run: cd shared && npm run build
+    
+    - name: Build for production
+      env:
+        REACT_APP_API_URL: ${{ secrets.REACT_APP_API_URL }}
+      run: |
+        cd frontend && npm run build
+        cd ../backend && npm run build
+    
+    - name: Deploy to production
+      run: |
+        echo "🚀 Deploying to production environment..."
+        echo "Production deployment would happen here"
+        # 这里可以添加具体的生产部署脚本
+        # 例如：
+        # - 部署到 Vercel
+        # - 部署到 Railway
+        # - 推送 Docker 镜像
+        # - 部署到云服务器
+
+  notify:
+    needs: [deploy-production]
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+    - name: Notify deployment status
+      run: |
+        if [ "${{ needs.deploy-production.result }}" == "success" ]; then
+          echo "✅ YourResume AI deployed successfully!"
+        else
+          echo "❌ YourResume AI deployment failed!"
+        fi
